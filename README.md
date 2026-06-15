@@ -1,5 +1,7 @@
 # 📄 AI-Powered Research Paper Summarizer
 
+<img width="1902" height="915" alt="Screenshot 2026-06-16 035607" src="https://github.com/user-attachments/assets/da2067d3-8e88-4b0c-8fac-a05de9e17ce9" />
+
 > An intelligent web application that transforms dense academic papers into clear, concise insights — powered by BART, KeyBERT, and spaCy.
 
 ---
