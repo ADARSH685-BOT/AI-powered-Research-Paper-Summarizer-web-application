@@ -1,0 +1,205 @@
+"""
+exporter.py
+-----------
+Handles export of summaries, keywords, and analysis results to
+TXT, PDF, and CSV formats using fpdf2 and Python's built-in csv.
+"""
+
+import io
+import csv
+import logging
+from datetime import datetime
+
+import pandas as pd
+
+logger = logging.getLogger(__name__)
+
+# ── TXT Export ─────────────────────────────────────────────────────────────────
+
+def export_summary_txt(
+    summary: str,
+    filename: str = None,
+    metadata: dict = None,
+) -> bytes:
+    """
+    Export summary text to a UTF-8 encoded TXT file.
+
+    Parameters
+    ----------
+    summary  : str
+    filename : str   Original PDF filename (for header)
+    metadata : dict  Optional additional fields (title, date, etc.)
+
+    Returns
+    -------
+    bytes  File content
+    """
+    lines = []
+    lines.append("=" * 70)
+    lines.append("RESEARCH PAPER SUMMARIZER — SUMMARY REPORT")
+    lines.append("=" * 70)
+    lines.append(f"Generated : {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+    if filename:
+        lines.append(f"Source    : {filename}")
+    if metadata:
+        for key, val in metadata.items():
+            lines.append(f"{key:<10}: {val}")
+    lines.append("-" * 70)
+    lines.append("")
+    lines.append(summary)
+    lines.append("")
+    lines.append("=" * 70)
+    lines.append("End of Report")
+    lines.append("=" * 70)
+
+    return "\n".join(lines).encode("utf-8")
+
+
+# ── PDF Export ─────────────────────────────────────────────────────────────────
+
+def export_summary_pdf(
+    summary: str,
+    filename: str = None,
+    keywords: list[dict] = None,
+    insights: dict = None,
+) -> bytes:
+    """
+    Export a formatted summary report as a PDF using fpdf2.
+
+    Returns
+    -------
+    bytes  PDF file content
+    """
+    try:
+        from fpdf import FPDF
+    except ImportError:
+        logger.error("fpdf2 not installed.")
+        raise RuntimeError("fpdf2 is required for PDF export. Run: pip install fpdf2")
+
+    pdf = FPDF()
+    pdf.set_auto_page_break(auto=True, margin=15)
+    pdf.add_page()
+
+    # ── Title ──────────────────────────────────────────────────────────────────
+    pdf.set_font("Helvetica", "B", 18)
+    pdf.set_text_color(30, 80, 160)
+    pdf.cell(0, 12, "Research Paper Summarizer", new_x="LMARGIN", new_y="NEXT", align="C")
+
+    pdf.set_font("Helvetica", "", 10)
+    pdf.set_text_color(100, 100, 100)
+    pdf.cell(
+        0, 6,
+        f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+        new_x="LMARGIN", new_y="NEXT", align="C",
+    )
+    if filename:
+        pdf.cell(0, 6, f"Source: {filename}", new_x="LMARGIN", new_y="NEXT", align="C")
+
+    pdf.ln(5)
+    pdf.set_draw_color(30, 80, 160)
+    pdf.set_line_width(0.5)
+    pdf.line(10, pdf.get_y(), 200, pdf.get_y())
+    pdf.ln(5)
+
+    # ── Summary ────────────────────────────────────────────────────────────────
+    _pdf_section_header(pdf, "Summary")
+    pdf.set_font("Helvetica", "", 11)
+    pdf.set_text_color(30, 30, 30)
+    # Sanitize text (fpdf2 latin-1 compatible)
+    safe_summary = summary.encode("latin-1", errors="replace").decode("latin-1")
+    pdf.multi_cell(0, 6, safe_summary)
+    pdf.ln(4)
+
+    # ── Keywords ───────────────────────────────────────────────────────────────
+    if keywords:
+        _pdf_section_header(pdf, "Top Keywords")
+        pdf.set_font("Helvetica", "", 10)
+        pdf.set_text_color(30, 30, 30)
+        kw_text = ", ".join(
+            f"{kw['keyword']} ({kw['score']:.2f})" for kw in keywords[:10]
+        )
+        safe_kw = kw_text.encode("latin-1", errors="replace").decode("latin-1")
+        pdf.multi_cell(0, 6, safe_kw)
+        pdf.ln(4)
+
+    # ── Research Insights ──────────────────────────────────────────────────────
+    if insights and insights.get("success"):
+        _pdf_section_header(pdf, "Research Insights")
+        pdf.set_font("Helvetica", "", 10)
+        pdf.set_text_color(30, 30, 30)
+        fields = [
+            ("Domain",            insights.get("domain", "N/A")),
+            ("Problem Statement", insights.get("problem_statement", "N/A")),
+            ("Methodology",       insights.get("methodology", "N/A")),
+            ("Datasets",          ", ".join(insights.get("datasets", [])) or "N/A"),
+            ("Algorithms",        ", ".join(insights.get("algorithms", [])) or "N/A"),
+            ("Metrics",           ", ".join(insights.get("metrics", [])) or "N/A"),
+            ("Results",           insights.get("results", "N/A")),
+        ]
+        for label, value in fields:
+            pdf.set_font("Helvetica", "B", 10)
+            pdf.cell(45, 6, f"{label}:", new_x="RIGHT", new_y="LAST")
+            pdf.set_font("Helvetica", "", 10)
+            safe_val = str(value).encode("latin-1", errors="replace").decode("latin-1")
+            pdf.multi_cell(0, 6, safe_val)
+        pdf.ln(4)
+
+    # ── Footer ──────────────────────────────────────────────────────────────────
+    pdf.set_y(-20)
+    pdf.set_font("Helvetica", "I", 8)
+    pdf.set_text_color(150, 150, 150)
+    pdf.cell(0, 6, "Generated by AI Research Paper Summarizer", align="C")
+
+    return bytes(pdf.output())
+
+
+def _pdf_section_header(pdf, title: str):
+    """Helper to render a styled section header in the PDF."""
+    from fpdf import FPDF
+    pdf.set_font("Helvetica", "B", 13)
+    pdf.set_text_color(30, 80, 160)
+    pdf.cell(0, 8, title, new_x="LMARGIN", new_y="NEXT")
+    pdf.set_draw_color(200, 200, 200)
+    pdf.set_line_width(0.3)
+    pdf.line(10, pdf.get_y(), 200, pdf.get_y())
+    pdf.ln(3)
+    pdf.set_text_color(30, 30, 30)
+
+
+# ── CSV Export ─────────────────────────────────────────────────────────────────
+
+def export_keywords_csv(keywords: list[dict]) -> bytes:
+    """
+    Export keywords with scores and frequencies as a CSV file.
+
+    Parameters
+    ----------
+    keywords : list[dict]  Each dict has "keyword", "score", "frequency"
+
+    Returns
+    -------
+    bytes  CSV file content (UTF-8)
+    """
+    output = io.StringIO()
+    writer = csv.DictWriter(output, fieldnames=["keyword", "score", "frequency"])
+    writer.writeheader()
+    writer.writerows(keywords)
+    return output.getvalue().encode("utf-8")
+
+
+def export_citations_csv(citation_data: dict) -> bytes:
+    """
+    Export citation year distribution as CSV.
+
+    Parameters
+    ----------
+    citation_data : dict  Result from analyze_citations()
+
+    Returns
+    -------
+    bytes
+    """
+    df: pd.DataFrame = citation_data.get("dataframe", pd.DataFrame())
+    if df.empty:
+        return b"Year,Count\n"
+    return df.to_csv(index=False).encode("utf-8")
